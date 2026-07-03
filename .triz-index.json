@@ -1,0 +1,44 @@
+{
+    "framework":  "Unknown",
+    "last_indexed":  "2026-07-03T15:33:38.9569573+08:00",
+    "exports":  {
+                    "functions":  [
+
+                                  ],
+                    "routes":  [
+
+                               ],
+                    "components":  [
+
+                                   ],
+                    "classes":  [
+
+                                ]
+                },
+    "primary_language":  "Unknown",
+    "project":  "pvz-game",
+    "structure":  {
+                      "dirs":  null,
+                      "files":  {
+                                    "index.html":  {
+                                                       "hash":  "c333f21c8d7de4bc",
+                                                       "type":  "html",
+                                                       "size":  45589,
+                                                       "modified":  "2026-07-03T15:33:24.2651743+08:00"
+                                                   }
+                                }
+                  },
+    "has_configs":  false,
+    "dependencies":  {
+
+                     },
+    "file_count":  1,
+    "database":  {
+                     "migrations":  [
+
+                                    ],
+                     "tables":  [
+
+                                ]
+                 }
+}

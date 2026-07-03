@@ -1,0 +1,1625 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>🌻 Plants vs Zombies — Web Edition</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; user-select: none; }
+  body {
+    background: #1a1a2e;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 100vh;
+    font-family: 'Segoe UI', Arial, sans-serif;
+    overflow: hidden;
+  }
+  #game-wrapper {
+    position: relative;
+    border-radius: 16px;
+    box-shadow: 0 0 60px rgba(0,0,0,0.8), 0 0 120px rgba(0,80,0,0.3);
+    border: 3px solid #2d5a1e;
+  }
+  canvas {
+    display: block;
+    border-radius: 13px;
+    cursor: pointer;
+    max-width: 100vw;
+    max-height: 100vh;
+  }
+  #start-screen {
+    position: absolute; inset: 0;
+    background: linear-gradient(135deg, #1a3a1a, #0d2818);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    border-radius: 13px;
+    z-index: 10;
+  }
+  #start-screen h1 {
+    font-size: 48px; color: #7ec850;
+    text-shadow: 0 4px 20px rgba(0,0,0,0.6);
+    margin-bottom: 8px;
+    letter-spacing: 2px;
+  }
+  #start-screen .sub {
+    font-size: 20px; color: #aed98a;
+    margin-bottom: 30px;
+    opacity: 0.9;
+  }
+  #start-screen .emoji-row {
+    font-size: 60px; margin-bottom: 24px;
+    animation: float 2s ease-in-out infinite;
+  }
+  @keyframes float {
+    0%,100% { transform: translateY(0); }
+    50% { transform: translateY(-8px); }
+  }
+  #start-btn {
+    padding: 14px 56px;
+    font-size: 22px; font-weight: 700;
+    background: linear-gradient(180deg, #7ec850, #4a8c2a);
+    color: #fff; border: none; border-radius: 50px;
+    cursor: pointer; letter-spacing: 1px;
+    box-shadow: 0 6px 0 #2d5a1e, 0 8px 24px rgba(0,0,0,0.4);
+    transition: all 0.08s ease;
+  }
+  #start-btn:hover { transform: translateY(-2px); box-shadow: 0 8px 0 #2d5a1e, 0 12px 32px rgba(0,0,0,0.5); }
+  #start-btn:active { transform: translateY(4px); box-shadow: 0 2px 0 #2d5a1e; }
+  .how-to {
+    margin-top: 24px; color: #6a9a5a; font-size: 14px; text-align: center; line-height: 1.7;
+    max-width: 380px; opacity: 0.8;
+  }
+  .how-to span { color: #f0c040; }
+</style>
+</head>
+<body>
+
+<div id="game-wrapper">
+  <canvas id="gc"></canvas>
+
+  <div id="start-screen">
+    <div class="emoji-row">🌻🧟‍♂️</div>
+    <h1>Plants vs Zombies</h1>
+    <div class="sub">— Web Edition —</div>
+    <button id="start-btn">🌱 PLANT YOUR GARDEN</button>
+    <div class="how-to">
+      ☀️ Click suns to collect &nbsp;·&nbsp; 🌱 Click a plant, then the lawn<br>
+      🧟 Zombies attack in waves — defend your home!<br>
+      <span>⚡ Tip: Sunflowers make sun, Peashooters fight!</span>
+    </div>
+  </div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════════════════
+//  PLANTS vs ZOMBIES — Full Canvas Game
+// ═══════════════════════════════════════════════════════════════
+
+// ─── CONFIGURATION ───────────────────────────────────────────
+const COLS = 9, ROWS = 5;
+const CELL_W = 80, CELL_H = 100;
+const SIDEBAR_W = 130, HUD_H = 64;
+const CANVAS_W = SIDEBAR_W + COLS * CELL_W + 16;
+const CANVAS_H = HUD_H + ROWS * CELL_H + 12;
+const LAWN_X = SIDEBAR_W, LAWN_Y = HUD_H;
+const LAWN_W = COLS * CELL_W, LAWN_H = ROWS * CELL_H;
+
+// ─── PLANT & ZOMBIE DEFINITIONS ──────────────────────────────
+const PLANTS_DEF = {
+  sunflower:   { label:'🌻 Sunflower',   cost:50,  hp:80,   cooldown:6,   color:'#f0c040', dark:'#c8a020' },
+  peashooter:  { label:'🟢 Peashooter',  cost:100, hp:100,  cooldown:5,   color:'#4caf50', dark:'#2e7d32' },
+  wallnut:     { label:'🥜 Wall-nut',    cost:50,  hp:400,  cooldown:20,  color:'#c7956b', dark:'#8d6e4e' },
+  snowpea:     { label:'❄️ Snow Pea',    cost:175, hp:100,  cooldown:5,   color:'#5fcde4', dark:'#2a9db8' },
+  cherrybomb:  { label:'💥 Cherry Bomb', cost:150, hp:60,   cooldown:35,  color:'#e53935', dark:'#b71c1c' },
+};
+
+const ZOMBIES_DEF = {
+  basic:  { label:'🧟 Zombie',     hp:100, speed:22, damage:8,  color:'#5a7a52', dark:'#3d5a35' },
+  cone:   { label:'🔶 Cone Head',  hp:220, speed:22, damage:8,  color:'#ff8c00', dark:'#cc7000' },
+  bucket: { label:'🪣 Bucket Head',hp:450, speed:18, damage:10, color:'#8a9aad', dark:'#6a7a8d' },
+  flag:   { label:'🚩 Flag',       hp:90,  speed:32, damage:7,  color:'#e53935', dark:'#b71c1c' },
+};
+
+const PLANT_ORDER = ['sunflower','peashooter','wallnut','snowpea','cherrybomb'];
+
+// ─── UTILITY ───────────────────────────────────────────────────
+function rand(min, max) { return min + Math.random() * (max - min); }
+function randInt(min, max) { return Math.floor(rand(min, max + 1)); }
+function clamp(v, mn, mx) { return Math.max(mn, Math.min(mx, v)); }
+function dist(x1,y1,x2,y2) { return Math.hypot(x2-x1, y2-y1); }
+function lerp(a,b,t) { return a + (b-a)*t; }
+
+// ─── MAIN GAME ────────────────────────────────────────────────
+class Game {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d');
+    canvas.width = CANVAS_W;
+    canvas.height = CANVAS_H;
+
+    this.started = false;
+    this.resize();
+    window.addEventListener('resize', () => this.resize());
+
+    this.reset();
+    this.bindInput();
+    this.loop();
+  }
+
+  resize() {
+    const wrap = this.canvas.parentElement;
+    const maxW = window.innerWidth * 0.95;
+    const maxH = window.innerHeight * 0.92;
+    const scale = Math.min(1, maxW / CANVAS_W, maxH / CANVAS_H);
+    this.canvas.style.width = (CANVAS_W * scale) + 'px';
+    this.canvas.style.height = (CANVAS_H * scale) + 'px';
+    this.scale = scale;
+  }
+
+  reset() {
+    this.sun = 150;
+    this.wave = 0;
+    this.gameOver = false;
+    this.won = false;
+    this.time = 0;
+    this.sunTimer = 10;
+    this.waveTimer = 3;
+    this.nextWaveTimer = 0;
+    this.selectedPlant = null;
+    this.hoverCol = -1;
+    this.hoverRow = -1;
+
+    this.plants = [];
+    this.zombies = [];
+    this.projectiles = [];
+    this.suns = [];
+    this.particles = [];
+
+    this.grid = Array.from({length: ROWS}, () => Array(COLS).fill(null));
+
+    this.plantCooldowns = {};
+    for (const t of PLANT_ORDER) this.plantCooldowns[t] = 0;
+
+    this.totalWaves = 8;
+    this.kills = 0;
+    this.zombiesSpawnedThisWave = 0;
+    this.zombiesRemainingInWave = 0;
+    this.waveActive = false;
+    this.waveDelay = false;
+
+    this.announceText = '';
+    this.announceTimer = 0;
+
+    // sun falling
+    this.sunDropTimer = 8;
+    this.screenShake = 0;
+  }
+
+  // ── INPUT ──
+  bindInput() {
+    this.canvas.addEventListener('click', e => this.onClick(e));
+    this.canvas.addEventListener('mousemove', e => this.onMouse(e));
+    this.canvas.addEventListener('mouseleave', () => { this.hoverCol = -1; this.hoverRow = -1; });
+  }
+
+  getMouseCell(e) {
+    const rect = this.canvas.getBoundingClientRect();
+    const sx = (e.clientX - rect.left) / this.scale;
+    const sy = (e.clientY - rect.top) / this.scale;
+    const col = Math.floor((sx - LAWN_X) / CELL_W);
+    const row = Math.floor((sy - LAWN_Y) / CELL_H);
+    return { col, row, sx, sy };
+  }
+
+  onClick(e) {
+    if (this.gameOver) {
+      this.reset();
+      this.waveTimer = 2;
+      return;
+    }
+    const { sx, sy, col, row } = this.getMouseCell(e);
+
+    // Check HUD sun click
+    if (sy < HUD_H && sx < LAWN_X) {
+      // click on sidebar area in HUD — sun counter area, do nothing special
+    }
+
+    // Check sun clicks (top priority — click on floating suns)
+    for (let i = this.suns.length - 1; i >= 0; i--) {
+      const s = this.suns[i];
+      if (s.collectable && dist(sx, sy, s.x, s.y) < 28) {
+        this.collectSun(s);
+        return;
+      }
+    }
+
+    // Check sidebar plant selection
+    if (sx < LAWN_X && sy >= HUD_H) {
+      const idx = Math.floor((sy - HUD_H) / 90);
+      if (idx >= 0 && idx < PLANT_ORDER.length) {
+        const type = PLANT_ORDER[idx];
+        if (this.sun >= PLANTS_DEF[type].cost && this.plantCooldowns[type] <= 0) {
+          this.selectedPlant = type;
+        } else {
+          this.selectedPlant = null;
+        }
+      } else {
+        this.selectedPlant = null;
+      }
+      return;
+    }
+
+    // Place plant on grid
+    if (this.selectedPlant && col >= 0 && col < COLS && row >= 0 && row < ROWS) {
+      this.placePlant(row, col, this.selectedPlant);
+      this.selectedPlant = null;
+      return;
+    }
+
+    // Clicking elsewhere deselects
+    this.selectedPlant = null;
+  }
+
+  onMouse(e) {
+    const { sx, sy, col, row } = this.getMouseCell(e);
+    if (col >= 0 && col < COLS && row >= 0 && row < ROWS &&
+        sx >= LAWN_X && sy >= LAWN_Y) {
+      this.hoverCol = col;
+      this.hoverRow = row;
+    } else {
+      this.hoverCol = -1;
+      this.hoverRow = -1;
+    }
+  }
+
+  // ── COLLECT SUN ──
+  collectSun(s) {
+    this.sun += s.amount;
+    this.spawnParticles(s.x, s.y, '#ffd700', 8, 3);
+    // floating +amount text
+    this.spawnFloatingText(s.x, s.y, '+' + s.amount, '#ffd700');
+    this.suns = this.suns.filter(x => x !== s);
+  }
+
+  // ── PLANT PLACEMENT ──
+  placePlant(row, col, type) {
+    if (row < 0 || row >= ROWS || col < 0 || col >= COLS) return false;
+    if (this.grid[row][col]) return false;
+
+    const def = PLANTS_DEF[type];
+    if (!def) return false;
+    if (this.sun < def.cost) return false;
+    if (this.plantCooldowns[type] > 0) return false;
+
+    this.sun -= def.cost;
+    this.plantCooldowns[type] = def.cooldown;
+
+    const x = LAWN_X + col * CELL_W + CELL_W / 2;
+    const y = LAWN_Y + row * CELL_H + CELL_H / 2;
+
+    const plant = {
+      type, row, col, x, y,
+      hp: def.hp, maxHp: def.hp,
+      timer: 0,
+      animTimer: Math.random() * Math.PI * 2,
+      eating: false,
+      state: 'idle',
+      shootCooldown: 0,
+      produceCooldown: 0,
+      hitFlash: 0,
+    };
+
+    this.plants.push(plant);
+    this.grid[row][col] = plant;
+
+    // planting effect
+    this.spawnParticles(x, y, '#7ec850', 12, 4);
+
+    // Cherry Bomb: explode immediately
+    if (type === 'cherrybomb') {
+      this.cherryExplode(plant);
+    }
+
+    return true;
+  }
+
+  cherryExplode(plant) {
+    const cx = plant.x, cy = plant.y;
+    const radius = CELL_W * 1.8;
+
+    // screen shake
+    this.screenShake = 12;
+
+    // big explosion particles
+    for (let i = 0; i < 40; i++) {
+      const angle = rand(0, Math.PI * 2);
+      const speed = rand(2, 9);
+      const size = rand(3, 9);
+      const colors = ['#ff4444','#ff8800','#ffcc00','#ffffff'];
+      this.particles.push({
+        x: cx, y: cy,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 2,
+        life: rand(0.4, 1.0),
+        maxLife: rand(0.4, 1.0),
+        size: size,
+        color: colors[randInt(0,3)],
+        type: 'circle',
+      });
+    }
+
+    // damage zombies in radius
+    for (const z of this.zombies) {
+      if (dist(cx, cy, z.x, z.y) < radius) {
+        z.hp -= 1800;
+        z.hitFlash = 0.3;
+        this.spawnParticles(z.x, z.y, '#ff4400', 10, 5);
+      }
+    }
+
+    // destroy other plants in radius (friendly fire!)
+    for (const p of [...this.plants]) {
+      if (p === plant) continue;
+      if (dist(cx, cy, p.x, p.y) < radius * 0.6) {
+        p.hp -= 800;
+        p.hitFlash = 0.4;
+      }
+    }
+
+    // remove cherry bomb
+    this.removePlant(plant);
+  }
+
+  removePlant(p) {
+    this.grid[p.row][p.col] = null;
+    this.plants = this.plants.filter(x => x !== p);
+  }
+
+  spawnFloatingText(x, y, text, color) {
+    this.particles.push({
+      type: 'text',
+      x, y, text, color,
+      vy: -2,
+      life: 1.0,
+      maxLife: 1.0,
+    });
+  }
+
+  // ── SPAWNING ──
+  spawnSun(x, y, amount, collectable) {
+    amount = amount || 25;
+    const s = {
+      x: x || rand(LAWN_X + 40, LAWN_X + LAWN_W - 40),
+      y: y || -30,
+      vy: 0,
+      targetY: y || rand(HUD_H + 40, HUD_H + LAWN_H - 40),
+      amount: amount,
+      size: 24,
+      bob: Math.random() * Math.PI * 2,
+      collectable: collectable !== undefined ? collectable : true,
+      life: 8,
+      fading: false,
+      pulse: 0,
+    };
+    if (!y) s.vy = 1.5;
+    this.suns.push(s);
+    return s;
+  }
+
+  spawnParticles(x, y, color, count, speed) {
+    for (let i = 0; i < count; i++) {
+      const angle = rand(0, Math.PI * 2);
+      const spd = rand(1, speed || 4);
+      this.particles.push({
+        x, y,
+        vx: Math.cos(angle) * spd,
+        vy: Math.sin(angle) * spd - 1,
+        life: rand(0.3, 0.8),
+        maxLife: rand(0.3, 0.8),
+        size: rand(2, 5),
+        color: color,
+        type: 'circle',
+      });
+    }
+  }
+
+  spawnZombie(row, type) {
+    const def = ZOMBIES_DEF[type] || ZOMBIES_DEF.basic;
+    const x = LAWN_X + LAWN_W + 30;
+    const y = LAWN_Y + row * CELL_H + CELL_H / 2;
+
+    this.zombies.push({
+      type: type,
+      row: row,
+      x: x,
+      y: y,
+      hp: def.hp,
+      maxHp: def.hp,
+      speed: def.speed,
+      damage: def.damage,
+      eating: false,
+      eatTimer: 0,
+      animTimer: Math.random() * Math.PI * 2,
+      hitFlash: 0,
+      frozen: 0,
+      frozenTimer: 0,
+    });
+  }
+
+  startWave() {
+    this.wave++;
+    this.waveActive = true;
+    this.waveDelay = true;
+
+    const w = this.wave;
+    const zombiesInWave = Math.min(3 + w * 2, 20);
+    this.zombiesRemainingInWave = zombiesInWave;
+    this.zombiesSpawnedThisWave = 0;
+    this.zombieSpawnTimer = 0.8;
+
+    // Announce wave
+    this.announceText = `🌊 WAVE ${w}`;
+    this.announceTimer = 2.0;
+
+    // Determine composition based on wave
+    this.waveComposition = [];
+    for (let i = 0; i < zombiesInWave; i++) {
+      let type = 'basic';
+      const r = Math.random();
+      if (w >= 2 && r < 0.2) type = 'cone';
+      if (w >= 3 && r < 0.1) type = 'cone';
+      if (w >= 4 && r < 0.15) type = 'cone';
+      if (w >= 5 && r < 0.1) type = 'bucket';
+      if (w >= 6 && r < 0.15) type = 'bucket';
+      if (w >= 3 && r < 0.08) type = 'flag';
+      if (w === 1 && i === 0) type = 'basic';
+      this.waveComposition.push(type);
+    }
+    this.waveComposition.sort(() => Math.random() - 0.5); // shuffle
+  }
+
+  getRandomRow() {
+    // Prefer rows that have fewer zombies
+    const rowCounts = Array(ROWS).fill(0);
+    for (const z of this.zombies) rowCounts[z.row]++;
+    const minCount = Math.min(...rowCounts);
+    const candidates = [];
+    for (let r = 0; r < ROWS; r++) {
+      if (rowCounts[r] === minCount) candidates.push(r);
+    }
+    return candidates[randInt(0, candidates.length - 1)];
+  }
+
+  // ── UPDATE ──
+  update(dt) {
+    if (!this.started || this.gameOver) return;
+
+    this.time += dt;
+
+    // Update timers
+    for (const t of PLANT_ORDER) {
+      if (this.plantCooldowns[t] > 0) this.plantCooldowns[t] = Math.max(0, this.plantCooldowns[t] - dt);
+    }
+
+    // Screen shake decay
+    if (this.screenShake > 0) this.screenShake = Math.max(0, this.screenShake - dt * 30);
+
+    // Announce timer
+    if (this.announceTimer > 0) {
+      this.announceTimer -= dt;
+      if (this.announceTimer <= 0 && this.announceText.startsWith('🌊')) {
+        this.waveDelay = false;
+      }
+    }
+
+    // Wave management
+    this.waveTimer -= dt;
+    if (this.waveTimer <= 0 && !this.waveActive && this.wave < this.totalWaves) {
+      this.startWave();
+    }
+    if (this.wave >= this.totalWaves && this.zombies.length === 0 && this.waveActive) {
+      this.won = true;
+      this.gameOver = true;
+      this.announceText = '🏆 YOU WIN!';
+      this.announceTimer = 999;
+    }
+
+    // Spawn zombies in wave
+    if (this.waveActive && !this.waveDelay) {
+      this.zombieSpawnTimer -= dt;
+      if (this.zombieSpawnTimer <= 0 && this.zombiesSpawnedThisWave < this.waveComposition.length) {
+        const type = this.waveComposition[this.zombiesSpawnedThisWave];
+        this.spawnZombie(this.getRandomRow(), type);
+        this.zombiesSpawnedThisWave++;
+        this.zombieSpawnTimer = Math.max(0.3, 0.9 - this.wave * 0.04);
+      }
+      // Check if wave done
+      if (this.zombiesSpawnedThisWave >= this.waveComposition.length && this.zombies.length === 0) {
+        this.waveActive = false;
+        this.waveTimer = Math.max(4, 10 - this.wave * 0.5);
+        if (this.wave < this.totalWaves) {
+          this.announceText = `✅ Wave ${this.wave} cleared!`;
+          this.announceTimer = 1.5;
+        }
+      }
+    }
+
+    // Sun dropping from sky
+    this.sunDropTimer -= dt;
+    if (this.sunDropTimer <= 0) {
+      this.spawnSun();
+      this.sunDropTimer = rand(6, 12);
+    }
+
+    // Sun fading
+    for (const s of [...this.suns]) {
+      if (s.collectable) {
+        s.life -= dt;
+        if (s.life <= 2) s.fading = true;
+        if (s.life <= 0) {
+          this.suns = this.suns.filter(x => x !== s);
+        }
+      }
+    }
+
+    // Update suns (falling)
+    for (const s of this.suns) {
+      if (s.vy > 0) {
+        s.y += s.vy;
+        s.vy += 0.05;
+        if (s.y >= s.targetY) {
+          s.y = s.targetY;
+          s.vy = 0;
+        }
+      }
+      s.bob += dt * 1.5;
+      s.pulse += dt * 3;
+    }
+
+    // Update plants
+    for (const p of this.plants) {
+      p.animTimer += dt;
+      p.timer += dt;
+      if (p.hitFlash > 0) p.hitFlash -= dt;
+
+      // Sunflower produce sun
+      if (p.type === 'sunflower') {
+        p.produceCooldown -= dt;
+        if (p.produceCooldown <= 0) {
+          this.spawnSun(p.x + rand(-10, 10), p.y - 10, 25, true);
+          p.produceCooldown = rand(7, 11);
+          this.spawnParticles(p.x, p.y, '#ffd700', 4, 2);
+        }
+      }
+
+      // Peashooter / Snow Pea shoot
+      if (p.type === 'peashooter' || p.type === 'snowpea') {
+        // Only shoot if there's a zombie in this row ahead of the plant
+        const hasZombieAhead = this.zombies.some(z => z.row === p.row && z.x > p.x);
+        if (hasZombieAhead) {
+          p.shootCooldown -= dt;
+          if (p.shootCooldown <= 0) {
+            this.shootPea(p);
+            p.shootCooldown = 1.4;
+          }
+        } else {
+          p.shootCooldown = 1.0;
+        }
+      }
+
+      // Wall-nut: damaged state visual (no extra logic needed)
+    }
+
+    // Update projectiles
+    for (const proj of [...this.projectiles]) {
+      proj.x += proj.vx * dt;
+      proj.y += proj.vy;
+      proj.vy = Math.min(proj.vy + 0.5 * dt, 0);
+
+      // Off screen?
+      if (proj.x > LAWN_X + LAWN_W + 50) {
+        this.projectiles = this.projectiles.filter(x => x !== proj);
+        continue;
+      }
+
+      // Hit zombie?
+      let hit = false;
+      for (const z of this.zombies) {
+        if (z.row === proj.row && Math.abs(z.x - proj.x) < 25 && Math.abs(z.y - proj.y) < 35) {
+          z.hp -= proj.damage;
+          z.hitFlash = 0.15;
+          if (proj.slow) {
+            z.frozen = 1.5;
+            z.frozenTimer = 1.5;
+          }
+          this.spawnParticles(proj.x, proj.y, proj.color, 5, 3);
+          hit = true;
+          break;
+        }
+      }
+      if (hit) {
+        this.projectiles = this.projectiles.filter(x => x !== proj);
+      }
+    }
+
+    // Update zombies
+    for (const z of this.zombies) {
+      z.animTimer += dt;
+      if (z.hitFlash > 0) z.hitFlash -= dt;
+      if (z.frozen > 0) {
+        z.frozen -= dt;
+        z.frozenTimer = z.frozen;
+      }
+
+      // Check if eating a plant
+      let targetPlant = null;
+      for (const p of this.plants) {
+        if (p.row === z.row && Math.abs(p.x - z.x) < 35) {
+          targetPlant = p;
+          break;
+        }
+      }
+
+      if (targetPlant) {
+        z.eating = true;
+        z.eatTimer += dt;
+        if (z.eatTimer >= 0.5) {
+          z.eatTimer = 0;
+          targetPlant.hp -= z.damage;
+          targetPlant.hitFlash = 0.2;
+          this.spawnParticles(targetPlant.x, targetPlant.y, '#8bc34a', 2, 2);
+          if (targetPlant.hp <= 0) {
+            this.removePlant(targetPlant);
+            z.eating = false;
+          }
+        }
+      } else {
+        z.eating = false;
+        const speed = z.frozen > 0 ? z.speed * 0.35 : z.speed;
+        z.x -= speed * dt;
+      }
+
+      // Game over?
+      if (z.x < LAWN_X - 20) {
+        this.gameOver = true;
+        this.announceText = '💀 GAME OVER';
+        this.announceTimer = 999;
+      }
+    }
+
+    // Remove dead zombies
+    for (const z of [...this.zombies]) {
+      if (z.hp <= 0) {
+        this.kills++;
+        this.spawnParticles(z.x, z.y, '#5a7a52', 12, 5);
+        this.spawnFloatingText(z.x, z.y - 20, '+10', '#8bc34a');
+        this.zombies = this.zombies.filter(x => x !== z);
+      }
+    }
+
+    // Remove dead plants
+    for (const p of [...this.plants]) {
+      if (p.hp <= 0 && p.type !== 'cherrybomb') {
+        this.spawnParticles(p.x, p.y, '#8bc34a', 10, 4);
+        this.grid[p.row][p.col] = null;
+        this.plants = this.plants.filter(x => x !== p);
+      }
+    }
+
+    // Update particles
+    for (const pt of [...this.particles]) {
+      pt.life -= dt;
+      if (pt.life <= 0) {
+        this.particles = this.particles.filter(x => x !== pt);
+        continue;
+      }
+      if (pt.type === 'circle') {
+        pt.x += pt.vx;
+        pt.y += pt.vy;
+        pt.vy += 2 * dt;
+      } else if (pt.type === 'text') {
+        pt.y += pt.vy;
+      }
+    }
+
+    // Cap particles
+    if (this.particles.length > 200) {
+      this.particles = this.particles.slice(-200);
+    }
+  }
+
+  shootPea(p) {
+    const isSnow = p.type === 'snowpea';
+    this.projectiles.push({
+      x: p.x + 25,
+      y: p.y - 5,
+      vx: 380,
+      vy: -2,
+      row: p.row,
+      damage: isSnow ? 25 : 20,
+      color: isSnow ? '#5fcde4' : '#66bb6a',
+      slow: isSnow,
+      size: isSnow ? 7 : 6,
+    });
+    this.spawnParticles(p.x + 30, p.y - 5, isSnow ? '#b3e5fc' : '#a5d6a7', 3, 2);
+  }
+
+  // ── RENDER ──
+  render() {
+    const ctx = this.ctx;
+    const shakeX = this.screenShake > 0 ? rand(-3, 3) : 0;
+    const shakeY = this.screenShake > 0 ? rand(-3, 3) : 0;
+
+    ctx.save();
+    ctx.translate(shakeX, shakeY);
+
+    // Background
+    ctx.fillStyle = '#2d1f0e';
+    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+
+    // Lawn background
+    ctx.fillStyle = '#4a7c2e';
+    ctx.fillRect(LAWN_X, LAWN_Y, LAWN_W, LAWN_H);
+
+    // Grid
+    this.drawGrid(ctx);
+
+    // Path on right side (dirt area where zombies spawn)
+    ctx.fillStyle = '#5c3d2e';
+    ctx.fillRect(LAWN_X + LAWN_W, LAWN_Y, 16, LAWN_H);
+    ctx.fillStyle = '#4a3124';
+    ctx.fillRect(LAWN_X + LAWN_W, LAWN_Y, 2, LAWN_H);
+
+    // Plants
+    for (const p of this.plants) this.drawPlant(ctx, p);
+
+    // Projectiles
+    for (const p of this.projectiles) this.drawProjectile(ctx, p);
+
+    // Zombies
+    for (const z of this.zombies) this.drawZombie(ctx, z);
+
+    // Suns
+    for (const s of this.suns) this.drawSun(ctx, s);
+
+    // Particles
+    for (const pt of this.particles) this.drawParticle(ctx, pt);
+
+    // HUD
+    this.drawHUD(ctx);
+
+    // Sidebar
+    this.drawSidebar(ctx);
+
+    // Hover preview
+    if (this.selectedPlant && this.hoverCol >= 0 && this.hoverRow >= 0 && !this.grid[this.hoverRow][this.hoverCol]) {
+      this.drawPlacementPreview(ctx, this.hoverCol, this.hoverRow);
+    }
+
+    // Announcement overlay
+    if (this.announceTimer > 0) {
+      this.drawAnnouncement(ctx);
+    }
+
+    // Game over overlay
+    if (this.gameOver) {
+      this.drawGameOver(ctx);
+    }
+
+    ctx.restore();
+  }
+
+  drawGrid(ctx) {
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        const x = LAWN_X + c * CELL_W;
+        const y = LAWN_Y + r * CELL_H;
+        const isLight = (r + c) % 2 === 0;
+        ctx.fillStyle = isLight ? '#4a7c2e' : '#3d6b24';
+        ctx.fillRect(x, y, CELL_W, CELL_H);
+        ctx.strokeStyle = 'rgba(0,0,0,0.08)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(x, y, CELL_W, CELL_H);
+      }
+    }
+  }
+
+  drawPlant(ctx, p) {
+    const x = p.x, y = p.y;
+    const bob = Math.sin(p.animTimer * 2) * 2;
+
+    ctx.save();
+    ctx.translate(x, y + bob);
+
+    // Hit flash
+    if (p.hitFlash > 0) {
+      ctx.globalAlpha = 0.5 + Math.sin(p.hitFlash * 40) * 0.3;
+    }
+
+    switch (p.type) {
+      case 'sunflower':
+        this.drawSunflower(ctx, p);
+        break;
+      case 'peashooter':
+        this.drawPeashooter(ctx, p);
+        break;
+      case 'wallnut':
+        this.drawWallnut(ctx, p);
+        break;
+      case 'snowpea':
+        this.drawSnowPea(ctx, p);
+        break;
+      case 'cherrybomb':
+        this.drawCherryBomb(ctx, p);
+        break;
+    }
+
+    ctx.restore();
+
+    // Health bar (only show if damaged)
+    if (p.hp < p.maxHp && p.type !== 'cherrybomb') {
+      this.drawHealthBar(ctx, p.x, p.y - CELL_H / 2 + 8, p.hp / p.maxHp, '#4caf50');
+    }
+  }
+
+  drawSunflower(ctx, p) {
+    // Stem
+    ctx.fillStyle = '#388e3c';
+    ctx.fillRect(-3, 10, 6, 35);
+
+    // Leaves
+    ctx.fillStyle = '#43a047';
+    ctx.beginPath();
+    ctx.ellipse(-15, 22, 10, 5, -0.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(15, 28, 10, 5, 0.3, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Petals
+    const petalCount = 10;
+    for (let i = 0; i < petalCount; i++) {
+      const angle = (i / petalCount) * Math.PI * 2 + Math.sin(p.animTimer * 0.5) * 0.1;
+      const px = Math.cos(angle) * 22;
+      const py = Math.sin(angle) * 22;
+      ctx.fillStyle = '#fdd835';
+      ctx.beginPath();
+      ctx.ellipse(px, py, 8, 5, angle, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Face (center)
+    ctx.fillStyle = '#5d4037';
+    ctx.beginPath();
+    ctx.arc(0, 0, 14, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Eyes
+    ctx.fillStyle = '#fff';
+    ctx.beginPath();
+    ctx.arc(-5, -3, 3.5, 0, Math.PI * 2);
+    ctx.arc(5, -3, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#333';
+    ctx.beginPath();
+    ctx.arc(-4, -3, 2, 0, Math.PI * 2);
+    ctx.arc(6, -3, 2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Smile
+    ctx.strokeStyle = '#333';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(0, 2, 6, 0.1, Math.PI - 0.1);
+    ctx.stroke();
+  }
+
+  drawPeashooter(ctx, p) {
+    // Stem / body
+    ctx.fillStyle = '#388e3c';
+    ctx.fillRect(-4, 8, 8, 35);
+
+    // Leaves
+    ctx.fillStyle = '#43a047';
+    ctx.beginPath();
+    ctx.ellipse(-16, 18, 10, 5, -0.4, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Head (main body)
+    ctx.fillStyle = '#4caf50';
+    ctx.beginPath();
+    ctx.arc(2, -2, 20, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Mouth / tube (pointing right)
+    ctx.fillStyle = '#2e7d32';
+    ctx.beginPath();
+    ctx.ellipse(18, 0, 10, 13, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Inner tube
+    ctx.fillStyle = '#1b5e20';
+    ctx.beginPath();
+    ctx.ellipse(22, 0, 5, 8, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Eyes
+    ctx.fillStyle = '#fff';
+    ctx.beginPath();
+    ctx.arc(-4, -6, 5, 0, Math.PI * 2);
+    ctx.arc(8, -6, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#1a1a1a';
+    ctx.beginPath();
+    ctx.arc(-2, -6, 2.5, 0, Math.PI * 2);
+    ctx.arc(10, -6, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Eyebrows (determined look)
+    ctx.strokeStyle = '#1b5e20';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-8, -12);
+    ctx.lineTo(0, -10);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(5, -10);
+    ctx.lineTo(13, -12);
+    ctx.stroke();
+  }
+
+  drawWallnut(ctx, p) {
+    // Body
+    const w = 32, h = 38;
+    ctx.fillStyle = '#c7956b';
+    ctx.beginPath();
+    ctx.ellipse(0, 4, w, h, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Darker outline/shading
+    ctx.fillStyle = '#8d6e4e';
+    ctx.beginPath();
+    ctx.ellipse(2, 6, w - 3, h - 3, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Base color again on top
+    ctx.fillStyle = '#c7956b';
+    ctx.beginPath();
+    ctx.ellipse(0, 3, w - 4, h - 5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Cracks if damaged
+    const dmgRatio = 1 - p.hp / p.maxHp;
+    if (dmgRatio > 0.3) {
+      ctx.strokeStyle = '#5d4037';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-8, -18);
+      ctx.lineTo(-4, -5);
+      ctx.lineTo(-10, 8);
+      ctx.stroke();
+    }
+    if (dmgRatio > 0.6) {
+      ctx.beginPath();
+      ctx.moveTo(6, -22);
+      ctx.lineTo(10, -8);
+      ctx.lineTo(4, 5);
+      ctx.lineTo(12, 15);
+      ctx.stroke();
+    }
+
+    // Eyes
+    ctx.fillStyle = '#333';
+    ctx.beginPath();
+    ctx.arc(-8, -4, 3, 0, Math.PI * 2);
+    ctx.arc(8, -4, 3, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Pupils
+    ctx.fillStyle = '#000';
+    ctx.beginPath();
+    ctx.arc(-7, -4, 1.5, 0, Math.PI * 2);
+    ctx.arc(9, -4, 1.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Mouth (determined)
+    ctx.strokeStyle = '#5d4037';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 6, 8, 0.2, Math.PI - 0.2);
+    ctx.stroke();
+
+    // Little leaf on top
+    ctx.fillStyle = '#4caf50';
+    ctx.beginPath();
+    ctx.ellipse(0, -38, 6, 4, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  drawSnowPea(ctx, p) {
+    // Same as peashooter but blue tinted
+    const original = this.drawPeashooter;
+    // Override colors via save/restore approach
+    ctx.save();
+    // Stem
+    ctx.fillStyle = '#388e3c';
+    ctx.fillRect(-4, 8, 8, 35);
+
+    // Leaves
+    ctx.fillStyle = '#43a047';
+    ctx.beginPath();
+    ctx.ellipse(-16, 18, 10, 5, -0.4, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Head (blue)
+    ctx.fillStyle = '#29b6f6';
+    ctx.beginPath();
+    ctx.arc(2, -2, 20, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Mouth tube (darker blue)
+    ctx.fillStyle = '#0288d1';
+    ctx.beginPath();
+    ctx.ellipse(18, 0, 10, 13, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Inner tube
+    ctx.fillStyle = '#01579b';
+    ctx.beginPath();
+    ctx.ellipse(22, 0, 5, 8, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Ice crystals / frost effect
+    ctx.fillStyle = 'rgba(255,255,255,0.3)';
+    ctx.beginPath();
+    ctx.arc(-5, -12, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(10, -14, 3, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Eyes
+    ctx.fillStyle = '#fff';
+    ctx.beginPath();
+    ctx.arc(-4, -6, 5, 0, Math.PI * 2);
+    ctx.arc(8, -6, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#1a1a1a';
+    ctx.beginPath();
+    ctx.arc(-2, -6, 2.5, 0, Math.PI * 2);
+    ctx.arc(10, -6, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  drawCherryBomb(ctx, p) {
+    // Left cherry
+    ctx.fillStyle = '#e53935';
+    ctx.beginPath();
+    ctx.arc(-14, 4, 16, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#c62828';
+    ctx.beginPath();
+    ctx.arc(-14, 6, 12, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Right cherry
+    ctx.fillStyle = '#e53935';
+    ctx.beginPath();
+    ctx.arc(14, 4, 16, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#c62828';
+    ctx.beginPath();
+    ctx.arc(14, 6, 12, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Highlight
+    ctx.fillStyle = 'rgba(255,255,255,0.2)';
+    ctx.beginPath();
+    ctx.arc(-18, -4, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(10, -4, 5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Angry eyes on both
+    ctx.fillStyle = '#000';
+    ctx.beginPath();
+    ctx.arc(-18, 2, 3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(10, 2, 3, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Angry eyebrows
+    ctx.strokeStyle = '#000';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(-24, -4);
+    ctx.lineTo(-14, -2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(24, -4);
+    ctx.lineTo(14, -2);
+    ctx.stroke();
+
+    // Stems
+    ctx.strokeStyle = '#2e7d32';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(-10, -10);
+    ctx.quadraticCurveTo(-4, -22, 0, -16);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(10, -10);
+    ctx.quadraticCurveTo(4, -22, 0, -16);
+    ctx.stroke();
+
+    // Pulsing glow
+    const pulse = Math.sin(p.animTimer * 6) * 0.2 + 0.8;
+    ctx.fillStyle = `rgba(255,50,50,${pulse * 0.15})`;
+    ctx.beginPath();
+    ctx.arc(0, 4, 28, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  drawZombie(ctx, z) {
+    const bob = z.eating ? Math.sin(z.animTimer * 6) * 2 : Math.sin(z.animTimer * 3) * 3;
+
+    ctx.save();
+    ctx.translate(z.x, z.y + bob);
+
+    // Hit flash
+    if (z.hitFlash > 0) {
+      ctx.globalAlpha = 0.6 + Math.sin(z.hitFlash * 50) * 0.4;
+    }
+
+    // Frozen tint
+    if (z.frozen > 0) {
+      ctx.globalAlpha = 0.7;
+    }
+
+    const headY = -28;
+    const bodyY = -8;
+
+    // Legs (shamble)
+    const legSwing = z.eating ? 0 : Math.sin(z.animTimer * 2.5) * 6;
+    ctx.fillStyle = '#3d5a35';
+    ctx.fillRect(-8 + legSwing, 18, 7, 22);
+    ctx.fillRect(0 - legSwing, 18, 7, 22);
+
+    // Body
+    ctx.fillStyle = '#4a6741';
+    ctx.beginPath();
+    ctx.roundRect(-14, bodyY, 28, 30, 5);
+    ctx.fill();
+
+    // Tattered shirt detail
+    ctx.fillStyle = '#3d5a35';
+    ctx.fillRect(-14, bodyY + 10, 28, 3);
+    ctx.fillRect(-12, bodyY + 18, 24, 2);
+
+    // Arms (reaching forward)
+    ctx.fillStyle = '#5a7a52';
+    const armWave = z.eating ? Math.sin(z.animTimer * 8) * 3 : Math.sin(z.animTimer * 2) * 4;
+    ctx.fillRect(-22, bodyY + 2 + armWave, 8, 6);
+    ctx.fillRect(14, bodyY + 2 - armWave, 8, 6);
+
+    // Hands
+    ctx.fillStyle = '#6a8a62';
+    ctx.beginPath();
+    ctx.arc(-24, bodyY + 5 + armWave, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(22, bodyY + 5 - armWave, 4, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Head
+    ctx.fillStyle = '#5a7a52';
+    ctx.beginPath();
+    ctx.arc(0, headY, 16, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Jaw/mouth detail
+    ctx.fillStyle = '#3d5a35';
+    ctx.beginPath();
+    ctx.arc(0, headY + 4, 12, 0, Math.PI);
+    ctx.fill();
+
+    // Eyes (glowing)
+    ctx.fillStyle = '#fff';
+    ctx.beginPath();
+    ctx.arc(-5, headY - 4, 4, 0, Math.PI * 2);
+    ctx.arc(5, headY - 4, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#e53935';
+    ctx.beginPath();
+    ctx.arc(-4, headY - 4, 2.5, 0, Math.PI * 2);
+    ctx.arc(6, headY - 4, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Mouth
+    ctx.fillStyle = '#1a0a0a';
+    ctx.beginPath();
+    ctx.arc(0, headY + 6, 5, 0, Math.PI);
+    ctx.fill();
+
+    // Hat / accessory
+    if (z.type === 'cone') {
+      ctx.fillStyle = '#ff8c00';
+      ctx.beginPath();
+      ctx.moveTo(-14, headY - 8);
+      ctx.lineTo(0, headY - 36);
+      ctx.lineTo(14, headY - 8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#cc7000';
+      ctx.fillRect(-12, headY - 8, 24, 4);
+    } else if (z.type === 'bucket') {
+      ctx.fillStyle = '#8a9aad';
+      ctx.fillRect(-16, headY - 28, 32, 28);
+      ctx.fillStyle = '#6a7a8d';
+      ctx.strokeRect(-16, headY - 28, 32, 28);
+      // Bucket rim
+      ctx.fillStyle = '#9aaaad';
+      ctx.fillRect(-18, headY - 6, 36, 4);
+    } else if (z.type === 'flag') {
+      ctx.fillStyle = '#8d6e4e';
+      ctx.fillRect(10, headY - 38, 2, 30);
+      ctx.fillStyle = '#e53935';
+      ctx.beginPath();
+      ctx.moveTo(12, headY - 38);
+      ctx.lineTo(30, headY - 33);
+      ctx.lineTo(12, headY - 28);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    ctx.restore();
+
+    // Health bar
+    if (z.hp < z.maxHp) {
+      const hpRatio = z.hp / z.maxHp;
+      const color = hpRatio > 0.5 ? '#4caf50' : hpRatio > 0.25 ? '#ff9800' : '#f44336';
+      this.drawHealthBar(ctx, z.x, z.y - CELL_H / 2 + 5, hpRatio, color);
+    }
+  }
+
+  drawProjectile(ctx, p) {
+    ctx.save();
+    // Glow
+    const grad = ctx.createRadialGradient(p.x, p.y, 1, p.x, p.y, p.size * 2);
+    grad.addColorStop(0, p.color);
+    grad.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.size * 2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Pea
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Highlight
+    ctx.fillStyle = 'rgba(255,255,255,0.4)';
+    ctx.beginPath();
+    ctx.arc(p.x - p.size * 0.3, p.y - p.size * 0.3, p.size * 0.4, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  drawSun(ctx, s) {
+    ctx.save();
+
+    const alpha = s.fading ? Math.min(1, s.life / 2) : 1;
+    ctx.globalAlpha = alpha;
+
+    // Position with bob
+    const x = s.x + Math.sin(s.bob) * 2;
+    const y = s.y;
+    const pulse = Math.sin(s.pulse) * 2;
+    const radius = s.size + pulse * 0.3;
+
+    // Glow
+    const grad = ctx.createRadialGradient(x, y, 2, x, y, radius * 2.5);
+    grad.addColorStop(0, 'rgba(255,215,0,0.3)');
+    grad.addColorStop(1, 'rgba(255,215,0,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(x, y, radius * 2.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Rays
+    ctx.strokeStyle = '#ffd700';
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 8; i++) {
+      const angle = (i / 8) * Math.PI * 2 + s.pulse * 0.5;
+      const r1 = radius + 2;
+      const r2 = radius + 10 + pulse;
+      ctx.beginPath();
+      ctx.moveTo(x + Math.cos(angle) * r1, y + Math.sin(angle) * r1);
+      ctx.lineTo(x + Math.cos(angle) * r2, y + Math.sin(angle) * r2);
+      ctx.stroke();
+    }
+
+    // Sun body
+    ctx.fillStyle = '#ffd700';
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Highlight
+    ctx.fillStyle = '#fff8a0';
+    ctx.beginPath();
+    ctx.arc(x - radius * 0.25, y - radius * 0.25, radius * 0.35, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Sun amount text
+    ctx.fillStyle = '#8a6f00';
+    ctx.font = 'bold 14px Arial';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(s.amount + '☀', x, y + 1);
+
+    ctx.restore();
+  }
+
+  drawParticle(ctx, pt) {
+    const alpha = pt.life / pt.maxLife;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+
+    if (pt.type === 'circle') {
+      ctx.fillStyle = pt.color;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, pt.size * alpha, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (pt.type === 'text') {
+      ctx.fillStyle = pt.color;
+      ctx.font = 'bold 18px Arial';
+      ctx.textAlign = 'center';
+      ctx.globalAlpha = alpha;
+      ctx.fillText(pt.text, pt.x, pt.y);
+    }
+
+    ctx.restore();
+  }
+
+  drawHUD(ctx) {
+    // HUD background
+    ctx.fillStyle = '#2d1f0e';
+    ctx.fillRect(0, 0, CANVAS_W, HUD_H);
+
+    // Bottom border
+    ctx.fillStyle = '#5c3d2e';
+    ctx.fillRect(0, HUD_H - 2, CANVAS_W, 2);
+
+    // Sun counter
+    ctx.fillStyle = '#ffd700';
+    ctx.font = 'bold 30px Arial';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('☀', 10, HUD_H / 2);
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 24px Arial';
+    ctx.fillText(Math.floor(this.sun), 48, HUD_H / 2);
+
+    // Wave counter
+    ctx.fillStyle = '#aed98a';
+    ctx.font = '16px Arial';
+    ctx.textAlign = 'center';
+    ctx.fillText('Wave ' + this.wave + ' / ' + this.totalWaves, CANVAS_W / 2, HUD_H / 2 - 8);
+
+    // Zombie kills
+    ctx.fillStyle = '#8a9aad';
+    ctx.font = '14px Arial';
+    ctx.fillText('🧟 ' + this.kills + ' killed', CANVAS_W / 2, HUD_H / 2 + 14);
+
+    // Right side: wave progress
+    if (this.waveActive) {
+      ctx.fillStyle = '#e53935';
+      ctx.textAlign = 'right';
+      ctx.font = '15px Arial';
+      const left = this.waveComposition.length - this.zombiesSpawnedThisWave + this.zombies.length;
+      ctx.fillText('⚔️ ' + left + ' zombies', CANVAS_W - 10, HUD_H / 2);
+    }
+  }
+
+  drawSidebar(ctx) {
+    // Background
+    ctx.fillStyle = '#2d1f0e';
+    ctx.fillRect(0, HUD_H, SIDEBAR_W, CANVAS_H - HUD_H);
+
+    // Divider
+    ctx.fillStyle = '#5c3d2e';
+    ctx.fillRect(SIDEBAR_W - 2, HUD_H, 2, CANVAS_H - HUD_H);
+
+    for (let i = 0; i < PLANT_ORDER.length; i++) {
+      const type = PLANT_ORDER[i];
+      const def = PLANTS_DEF[type];
+      const y = HUD_H + i * 90 + 5;
+      const h = 80;
+      const selected = this.selectedPlant === type;
+      const canAfford = this.sun >= def.cost && this.plantCooldowns[type] <= 0;
+      const onCooldown = this.plantCooldowns[type] > 0;
+
+      // Card background
+      ctx.fillStyle = selected ? '#3d5a2e' : (canAfford ? '#2d1f0e' : '#1a1a1a');
+      ctx.fillRect(5, y, SIDEBAR_W - 10, h);
+
+      // Border
+      ctx.strokeStyle = selected ? '#7ec850' : (onCooldown ? '#555' : '#5c3d2e');
+      ctx.lineWidth = selected ? 2.5 : 1;
+      ctx.strokeRect(5, y, SIDEBAR_W - 10, h);
+
+      // Selection glow
+      if (selected) {
+        ctx.shadowColor = '#7ec850';
+        ctx.shadowBlur = 12;
+        ctx.strokeRect(5, y, SIDEBAR_W - 10, h);
+        ctx.shadowBlur = 0;
+      }
+
+      // Cooldown overlay
+      if (onCooldown) {
+        const cdRatio = this.plantCooldowns[type] / def.cooldown;
+        ctx.fillStyle = 'rgba(0,0,0,0.4)';
+        ctx.fillRect(5, y, SIDEBAR_W - 10, h * cdRatio);
+      }
+
+      // Icon
+      ctx.font = '22px Arial';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const icon = def.label.split(' ')[0];
+      ctx.fillText(icon, SIDEBAR_W / 2, y + 28);
+
+      // Cost
+      ctx.fillStyle = canAfford ? '#ffd700' : '#666';
+      ctx.font = 'bold 16px Arial';
+      ctx.fillText(def.cost + '☀', SIDEBAR_W / 2, y + 55);
+
+      // Name
+      ctx.fillStyle = canAfford ? '#ccc' : '#555';
+      ctx.font = '11px Arial';
+      ctx.textBaseline = 'top';
+      const name = def.label.split(' ').slice(1).join(' ');
+      ctx.fillText(name, SIDEBAR_W / 2, y + h - 14);
+
+      // Cooldown timer text
+      if (onCooldown) {
+        ctx.fillStyle = '#ff8';
+        ctx.font = 'bold 14px Arial';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(Math.ceil(this.plantCooldowns[type]) + 's', SIDEBAR_W / 2, y + 38);
+      }
+    }
+  }
+
+  drawPlacementPreview(ctx, col, row) {
+    const x = LAWN_X + col * CELL_W;
+    const y = LAWN_Y + row * CELL_H;
+    ctx.fillStyle = 'rgba(126,200,80,0.25)';
+    ctx.fillRect(x, y, CELL_W, CELL_H);
+    ctx.strokeStyle = 'rgba(126,200,80,0.6)';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([4, 4]);
+    ctx.strokeRect(x, y, CELL_W, CELL_H);
+    ctx.setLineDash([]);
+  }
+
+  drawHealthBar(ctx, x, y, ratio, color) {
+    const barW = 40, barH = 5;
+    ctx.fillStyle = 'rgba(0,0,0,0.5)';
+    ctx.fillRect(x - barW / 2 - 1, y - 1, barW + 2, barH + 2);
+    ctx.fillStyle = '#333';
+    ctx.fillRect(x - barW / 2, y, barW, barH);
+    ctx.fillStyle = ratio > 0.5 ? '#4caf50' : ratio > 0.25 ? '#ff9800' : '#f44336';
+    ctx.fillRect(x - barW / 2, y, barW * ratio, barH);
+  }
+
+  drawAnnouncement(ctx) {
+    const alpha = Math.min(1, this.announceTimer);
+    ctx.save();
+    ctx.globalAlpha = alpha;
+
+    // Background bar
+    ctx.fillStyle = 'rgba(0,0,0,0.6)';
+    const barY = CANVAS_H / 2 - 40;
+    ctx.fillRect(LAWN_X + 40, barY, LAWN_W - 80, 80);
+
+    // Text
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 36px Arial';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(this.announceText, CANVAS_W / 2, CANVAS_H / 2);
+
+    ctx.restore();
+  }
+
+  drawGameOver(ctx) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(0,0,0,0.65)';
+    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    if (this.won) {
+      ctx.fillStyle = '#ffd700';
+      ctx.font = 'bold 52px Arial';
+      ctx.fillText('🏆 YOU WIN!', CANVAS_W / 2, CANVAS_H / 2 - 30);
+      ctx.fillStyle = '#aed98a';
+      ctx.font = '22px Arial';
+      ctx.fillText('The zombies are defeated!', CANVAS_W / 2, CANVAS_H / 2 + 30);
+    } else {
+      ctx.fillStyle = '#e53935';
+      ctx.font = 'bold 52px Arial';
+      ctx.fillText('💀 GAME OVER', CANVAS_W / 2, CANVAS_H / 2 - 30);
+      ctx.fillStyle = '#ff8a80';
+      ctx.font = '20px Arial';
+      ctx.fillText('The zombies got through!', CANVAS_W / 2, CANVAS_H / 2 + 25);
+    }
+
+    ctx.fillStyle = '#aaa';
+    ctx.font = '18px Arial';
+    ctx.fillText('Waves survived: ' + (this.won ? this.totalWaves : this.wave) + '  |  Zombies killed: ' + this.kills,
+      CANVAS_W / 2, CANVAS_H / 2 + 70);
+
+    ctx.fillStyle = '#7ec850';
+    ctx.font = '20px Arial';
+    const blink = Math.sin(this.time * 4) * 0.3 + 0.7;
+    ctx.globalAlpha = blink;
+    ctx.fillText('🔄 Click to play again', CANVAS_W / 2, CANVAS_H / 2 + 115);
+
+    ctx.restore();
+  }
+
+  // ── GAME LOOP ──
+  loop() {
+    const now = performance.now();
+    if (!this._lastTime) this._lastTime = now;
+    const dt = Math.min((now - this._lastTime) / 1000, 0.05);
+    this._lastTime = now;
+
+    this.update(dt);
+    this.render();
+
+    requestAnimationFrame(() => this.loop());
+  }
+}
+
+// ─── POLYFILL roundRect ──────────────────────────────────────
+if (!CanvasRenderingContext2D.prototype.roundRect) {
+  CanvasRenderingContext2D.prototype.roundRect = function(x, y, w, h, r) {
+    if (r > w / 2) r = w / 2;
+    if (r > h / 2) r = h / 2;
+    this.moveTo(x + r, y);
+    this.arcTo(x + w, y, x + w, y + h, r);
+    this.arcTo(x + w, y + h, x, y + h, r);
+    this.arcTo(x, y + h, x, y, r);
+    this.arcTo(x, y, x + w, y, r);
+    return this;
+  };
+}
+
+// ─── INIT ────────────────────────────────────────────────────
+const canvas = document.getElementById('gc');
+const game = new Game(canvas);
+
+document.getElementById('start-btn').addEventListener('click', () => {
+  document.getElementById('start-screen').style.display = 'none';
+  game.started = true;
+  game.waveTimer = 3;
+});
+</script>
+</body>
+</html>
